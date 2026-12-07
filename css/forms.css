@@ -397,3 +397,184 @@
     color: var(--gray-900);
     border-style: solid;
 }
+
+/* ====================================================================== */
+/* =================== RECHARGES ON (blocks with uses) ================== */
+/* ====================================================================== */
+
+.recharge-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-top: var(--space-1);
+}
+
+.recharge-field.hidden,
+.recharge-dawn.hidden,
+.recharge-dice.hidden {
+    display: none !important;
+}
+
+.block.inline-editing .recharge-label {
+    color: var(--gray-700);
+}
+
+.recharge-options,
+.recharge-dawn {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-5px, 5px);
+}
+
+.recharge-chip {
+    --chip-color: var(--color-orange);
+    padding: var(--space-1) var(--space-4);
+    border: none;
+    border-radius: var(--radius-pill);
+    background-color: color-mix(in srgb, var(--chip-color) 18%, transparent);
+    color: var(--chip-color);
+    cursor: pointer;
+    white-space: nowrap;
+    letter-spacing: 0.03em;
+    transition: background-color var(--transition-slow), color var(--transition-slow);
+}
+
+.recharge-chip.selected {
+    background-color: var(--chip-color);
+    color: var(--gray-400);
+    font-weight: 600;
+}
+
+.recharge-mode {
+    --chip-color: var(--gray-800);
+}
+
+.recharge-dice {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    color: var(--gray-800);
+}
+
+.recharge-field .recharge-num {
+    width: 3.4em;
+    min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    border: var(--glass-border);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--gray-900);
+    text-align: center;
+    color-scheme: dark;            /* dark native controls + dropdown list */
+    -moz-appearance: textfield;    /* hide number spinners (Firefox) */
+    appearance: textfield;
+}
+
+/* Hide number spinners (Chrome/Safari/Edge) — they covered the value */
+.recharge-field .recharge-num::-webkit-inner-spin-button,
+.recharge-field .recharge-num::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.recharge-die-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: var(--space-2);
+}
+
+.recharge-die-btn svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Die-type menu — matches the rest menu (glass panel, plain rows) */
+.die-menu {
+    position: fixed;
+    z-index: 100002;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--space-1);
+    border-radius: var(--radius-xl);
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shadow);
+    border: var(--glass-border);
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+    transform-origin: 20px 0;
+    transition: opacity var(--transition-slow) ease, transform var(--transition-slow) ease;
+    pointer-events: none;
+}
+
+.die-menu.above {
+    transform: translateY(6px) scale(0.96);
+    transform-origin: 20px 100%;
+}
+
+.die-menu.open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+}
+
+.die-menu-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: 30px;
+    padding: 0 var(--space-6) 0 var(--space-4);
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--gray-800);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color var(--transition-medium), background-color var(--transition-medium);
+}
+
+.die-menu-option:hover {
+    color: var(--die-color);
+}
+
+.die-menu-option.selected {
+    background-color: color-mix(in srgb, var(--die-color) 18%, transparent);
+    color: var(--die-color);
+    font-weight: 600;
+}
+
+.die-menu-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--die-color);
+    flex-shrink: 0;
+}
+
+/* No die chosen yet — neutral chip */
+.recharge-die-btn:not(.selected) {
+    --chip-color: var(--gray-800);
+}
+
+/* Tried to save "Roll" without a die */
+.recharge-die-btn.invalid {
+    outline: 1px solid var(--color-red);
+    outline-offset: 1px;
+    animation: recharge-shake 0.3s ease;
+}
+
+@keyframes recharge-shake {
+    0%, 100% { transform: translateX(0); }
+    25%      { transform: translateX(-3px); }
+    75%      { transform: translateX(3px); }
+}

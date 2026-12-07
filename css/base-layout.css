@@ -202,7 +202,7 @@ body {
 #Menu_button.menu-button-open:hover .uch-tooltip,
 #dice-menu-button.active:hover .uch-tooltip,
 #dice-history-button.active:hover .uch-tooltip,
-#long_rest_button.arming:hover .uch-tooltip {
+#long_rest_button.fan-open:hover .uch-tooltip {
     opacity: 0 !important;
     transition-delay: 0s !important;
 }
@@ -551,7 +551,7 @@ body:has(.uch-dropdown-popover.open) .uch-has-tooltip:hover .uch-tooltip {
     position: fixed;
     left: 20px;
     bottom: 20px;
-    width: 360px;
+    width: 380px;
     max-width: calc(100vw - 40px);
     z-index: 9998;
     padding: var(--space-4);
@@ -2958,54 +2958,103 @@ body:has(#dice-panel.open) #app-row > #right-panel .tab-content {
     cursor: pointer;
 }
 
-.long-rest-popup {
+/* ── Rest fan (End of combat / Short rest / Long rest / Dawn) ─────────── */
+
+#long_rest_button.fan-open,
+#long_rest_button.uch-pill-btn.fan-open {
+    background-color: color-mix(in srgb, var(--color-orange) 25%, transparent);
+}
+
+#long_rest_button.uch-pill-btn.fan-open svg {
+    stroke: var(--color-orange);
+}
+
+.rest-fan {
     position: fixed;
     z-index: 100000;
-    border-radius: var(--radius-pill);
     display: flex;
-    align-items: center;
-    padding: var(--space-5px) var(--space-18px) var(--space-5px) 70px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border-radius: var(--radius-xl);
     background: var(--glass-bg);
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
     box-shadow: var(--glass-shadow);
     border: var(--glass-border);
     opacity: 0;
-    transition: opacity var(--transition-overlay) ease;
+    transform: translateY(-8px) scale(0.96);
+    transform-origin: 25px 0;
+    transition: opacity var(--transition-slow) ease, transform var(--transition-slow) ease;
     pointer-events: none;
-    white-space: nowrap;
 }
 
-.long-rest-popup.visible {
+.rest-fan.open {
     opacity: 1;
+    transform: none;
+    pointer-events: auto;
 }
 
-.long-rest-popup-message {
-    font-weight: 500;
-    color: var(--gray-900);
-    line-height: var(--lh-compact);
-    white-space: nowrap;
-}
-
-#long_rest_button.arming {
+/* Options are plain rows; the pill shape only appears while arming */
+.rest-fan-option {
     position: relative;
-    z-index: 100001;
-    opacity: 1;
-    background-color: var(--color-green-dark);
-    color: #fff;
     overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 36px;
+    padding: 0 var(--space-7) 0 0;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--gray-800);
+    cursor: pointer;
+    white-space: nowrap;
+    text-align: left;
+    opacity: 0;
+    transform: translateY(-6px);
+    transition:
+        opacity var(--transition-slow) ease,
+        transform var(--transition-slow) ease,
+        color var(--transition-medium),
+        background-color var(--transition-medium);
 }
 
-#long_rest_button.arming svg,
-#long_rest_button.arming:hover svg {
-    stroke: #fff;
+.rest-fan.open .rest-fan-option {
+    opacity: 1;
+    transform: none;
+    transition-delay: calc(var(--fan-i) * 40ms), calc(var(--fan-i) * 40ms), 0s, 0s;
 }
 
-#long_rest_button.arming:hover {
-    background-color: var(--color-green-dark);
+.rest-fan-option:hover {
+    color: var(--color-orange);
 }
 
-#long_rest_button.arming::before {
+.rest-fan-icon {
+    position: relative;
+    z-index: 1;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.rest-fan-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+.rest-fan-label {
+    position: relative;
+    z-index: 1;
+    font-weight: 500;
+}
+
+/* Arming: pill appears and fills (press-and-wait confirm) */
+.rest-fan-option::before {
     content: '';
     position: absolute;
     left: 0;
@@ -3013,32 +3062,67 @@ body:has(#dice-panel.open) #app-row > #right-panel .tab-content {
     bottom: 0;
     width: 0;
     background: var(--color-green);
-    transition: width 0.75s linear;
     z-index: 0;
 }
 
-#long_rest_button.arming.filling::before {
+.rest-fan-option.arming,
+.rest-fan-option.arming:hover {
+    background-color: var(--color-green-dark);
+    color: #fff;
+}
+
+.rest-fan-option.arming::before {
     width: 100%;
+    transition: width 0.75s linear;
 }
 
-.uch-tab-group:has(#long_rest_button.arming) {
-    will-change: auto;
+/* Summary toast after a rest */
+.rest-summary {
+    position: fixed;
+    z-index: 100000;
+    max-width: min(360px, calc(100vw - 16px));
+    padding: var(--space-4) var(--space-6);
+    border-radius: var(--radius-lg, 14px);
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shadow);
+    border: var(--glass-border);
+    color: var(--gray-850);
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: opacity var(--transition-overlay) ease, transform var(--transition-overlay) ease;
+    cursor: pointer;
 }
 
-#long_rest_button.arming.dismissing {
-    opacity: 0.25;
-    background-color: transparent;
-    transition: opacity var(--transition-overlay) ease, background-color var(--transition-overlay) ease;
+.rest-summary.visible {
+    opacity: 1;
+    transform: none;
 }
 
-#long_rest_button.arming.dismissing::before {
-    width: 0 !important;
-    transition: width var(--transition-slow) ease;
+.rest-summary-title {
+    font-weight: 600;
+    color: var(--gray-900);
+    margin-bottom: var(--space-1);
 }
 
-#long_rest_button.arming.dismissing svg {
-    stroke: var(--gray-700);
-    transition: stroke var(--transition-overlay) ease;
+.rest-summary-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.rest-summary-name {
+    color: var(--gray-900);
+    font-weight: 500;
+}
+
+.rest-summary-detail,
+.rest-summary-empty {
+    color: var(--gray-700);
 }
 
 /* ====================================================================== */

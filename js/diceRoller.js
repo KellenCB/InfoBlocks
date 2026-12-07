@@ -30,9 +30,11 @@ let selectedDice = [];
 
 let _rollDiceFn = null;
 
-export async function rollDice(groups, modifier = 0, label = null) {
+// opts.split: [{ label, count, modifier }] — throw all dice together but log
+// them as separate history entries (consecutive `count` dice per entry).
+export async function rollDice(groups, modifier = 0, label = null, opts = {}) {
     if (!_rollDiceFn) throw new Error('Dice roller not initialized yet');
-    return _rollDiceFn(groups, modifier, label);
+    return _rollDiceFn(groups, modifier, label, opts);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -533,7 +535,7 @@ export function initDiceRoller() {
     });
   }
 
-  _rollDiceFn = async (groups, modifier = 0, label = null) => {
+  _rollDiceFn = async (groups, modifier = 0, label = null, opts = {}) => {
     if (isRolling) return;
     isRolling = true;
 
@@ -548,7 +550,19 @@ export function initDiceRoller() {
       const rolls = results.map(r => r.value);
       const sides = results.map(r => r.sides);
       const total = rolls.reduce((a, b) => a + b, 0);
-      appendHistoryEntry(rolls, sides, total, modifier, label, fallback);
+      if (Array.isArray(opts.split) && opts.split.length) {
+        let i = 0;
+        opts.split.forEach(part => {
+          const r = rolls.slice(i, i + part.count);
+          const s = sides.slice(i, i + part.count);
+          i += part.count;
+          appendHistoryEntry(r, s, r.reduce((a, b) => a + b, 0), part.modifier || 0, part.label || null, fallback, true);
+        });
+        // One notification for the whole throw, so the toast shows every result together
+        document.dispatchEvent(new CustomEvent('diceRolled', { detail: { count: opts.split.length } }));
+      } else {
+        appendHistoryEntry(rolls, sides, total, modifier, label, fallback, false, opts.penalty || 0);
+      }
       if (!fallback) fadeOutDice();
       return { rolls, total };
     } catch (err) {
@@ -629,11 +643,12 @@ export function initDiceRoller() {
     return svg;
   }
 
-  function appendHistoryEntry(rolls, sides, total, modifier = 0, label = null, fallback = false) {
+  // penalty: an extra negative modifier (exhaustion) shown as its own red chip
+  function appendHistoryEntry(rolls, sides, total, modifier = 0, label = null, fallback = false, silent = false, penalty = 0) {
     const entry = document.createElement("div");
     entry.classList.add("roll-history-entry");
 
-    const finalTotal = total + modifier;
+    const finalTotal = total + modifier + penalty;
     const displayLabel = label
       ? label
           .replace(/\bSkill check\b/gi, 'check')
@@ -683,6 +698,14 @@ export function initDiceRoller() {
         breakdown.appendChild(modChip);
       }
 
+      if (penalty) {
+        const penChip = document.createElement("span");
+        penChip.classList.add("roll-chip", "modifier", "penalty", "text-body");
+        penChip.textContent = `−${Math.abs(penalty)}`;
+        penChip.dataset.tooltip = 'Exhaustion';
+        breakdown.appendChild(penChip);
+      }
+
       contentRow.appendChild(breakdown);
     }
 
@@ -696,10 +719,10 @@ export function initDiceRoller() {
       entry.appendChild(note);
     }
 
-    insertHistoryEntry(entry);
+    insertHistoryEntry(entry, silent);
   }
   
-  function insertHistoryEntry(entry) {
+  function insertHistoryEntry(entry, silent = false) {
     // Mark as latest roll (remove from previous)
     rollResult.querySelector('.latest-roll')?.classList.remove('latest-roll');
     entry.classList.add('latest-roll');
@@ -739,8 +762,8 @@ export function initDiceRoller() {
       rollResult.scrollTop = rollResult.scrollHeight;
     }
 
-    // Notify the app that a roll completed
-    document.dispatchEvent(new CustomEvent('diceRolled'));
+    // Notify the app that a roll completed (split rolls notify once, at the end)
+    if (!silent) document.dispatchEvent(new CustomEvent('diceRolled', { detail: { count: 1 } }));
   }
 }
 
@@ -1291,7 +1314,14 @@ document.addEventListener('click', async (e) => {
     const dicePanel = document.getElementById('dice-panel');
 
     try {
-        await rollDice([{ qty, sides }], modifier, label);
+        // d20 rolls in blocks (attacks, checks) get the open character's exhaustion penalty
+        if (sides === 20) {
+            const { withExhaustion, currentCharacterTab } = await import('./exhaustion.js');
+            const ex = withExhaustion(currentCharacterTab(), modifier, label);
+            await rollDice([{ qty, sides }], ex.modifier, ex.label, { penalty: ex.penalty });
+        } else {
+            await rollDice([{ qty, sides }], modifier, label);
+        }
     } catch (err) {
         console.error('Inline dice roll failed:', err);
     }

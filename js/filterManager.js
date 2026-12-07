@@ -1,6 +1,7 @@
 // filterManager.js  (replaces tagHandler.js)
 
 import { categoryTags, blockTypeConfig } from './tagConfig.js';
+import { getSearchQuery, createSearchMatcher } from './searchQuery.js';
 
 // Inlined to avoid importing appManager (would cause circular dependency)
 function stripHTML(html) {
@@ -311,9 +312,10 @@ export const filterManager = (() => {
         // 4. Search query (from universal search bar)
         // For tab3 (detective board) the board handles search visually (dim + highlight),
         // so skip block filtering here to keep all cards on the canvas.
-        const query = document.getElementById('uch-search')
-            ?.value.trim().toLowerCase() || '';
+        // Leading/trailing spaces are meaningful (word-boundary matching) — see searchQuery.js
+        const query = getSearchQuery();
         if (query && activeTab !== 'tab3') {
+            const matches = createSearchMatcher(query);
             // Inventory items: attunement / equip states are only shown as
             // icons, so make their names searchable for items that have them
             const statusText = b => {
@@ -326,10 +328,10 @@ export const filterManager = (() => {
                 return words.join(' | ');
             };
             blocks = blocks.filter(b =>
-                b.title.toLowerCase().includes(query) ||
-                stripHTML(b.text).toLowerCase().includes(query) ||
-                (b.properties || []).some(p => p.toLowerCase().includes(query)) ||
-                statusText(b).includes(query)
+                matches(b.title) ||
+                matches(stripHTML(b.text)) ||
+                (b.properties || []).some(p => matches(p)) ||
+                matches(statusText(b))
             );
         }
 

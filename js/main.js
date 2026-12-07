@@ -8,6 +8,11 @@ import { initDiceRoller } from './diceRoller.js';
 import { evaluateStatExpression, triggerStatRecalculation } from './uiHandlers.js';
 import { initLayoutMode, activateCharTab } from './layoutMode.js';
 import { registerSwipe } from './swipeGesture.js';
+import { getSearchQuery, buildSearchRegex } from './searchQuery.js';
+import { initPasteCleaner } from './pasteCleaner.js';
+
+// Clean all pasted content app-wide (strips CSS/HTML, keeps toolbar formatting + links)
+initPasteCleaner();
 
 export function repositionAllSliders() {
     requestAnimationFrame(() => {
@@ -27,11 +32,9 @@ export function repositionAllSliders() {
     });
 }
 
-const escapeRegex = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 const highlightInHTML = (html, query) => {
-    if (!query) return html;
-    const re = new RegExp(`(${escapeRegex(query)})`, 'gi');
+    const re = buildSearchRegex(query, true);
+    if (!re) return html;
     const container = document.createElement('div');
     container.innerHTML = html;
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null, false);
@@ -112,12 +115,12 @@ function applyViewerHighlights(query) {
 // Re-apply highlights whenever filterManager re-renders blocks
 document.addEventListener('blocksRerendered', e => {
     const tabNumber = e.detail.tab.replace('tab', '');
-    const query = document.getElementById('uch-search')?.value.trim() || '';
+    const query = getSearchQuery();
     applyHighlights(tabNumber, query);
 });
 
 document.addEventListener('sessionViewerRendered', () => {
-    const query = document.getElementById('uch-search')?.value.trim() || '';
+    const query = getSearchQuery();
     if (query) applyViewerHighlights(query);
 });
 
@@ -399,17 +402,22 @@ function setDiceHistoryState(open) {
     }
 }
 
-function showLatestRoll() {
-    const latestEntry = document.querySelector('#dice-panel .roll-history-entry.latest-roll');
-    if (!latestEntry || !diceLatestRoll) return;
+// `count` > 1 when one throw produced several results (e.g. Dawn recharges):
+// show the last `count` history entries together in a single toast.
+function showLatestRoll(count = 1) {
+    const entries = [...document.querySelectorAll('#dice-panel .roll-history-entry')].slice(-Math.max(1, count));
+    if (!entries.length || !diceLatestRoll) return;
 
     const item = document.createElement('div');
     item.classList.add('latest-roll-item');
+    if (entries.length > 1) item.classList.add('latest-roll-multi');
 
-    const clone = latestEntry.cloneNode(true);
-    clone.classList.remove('new-entry', 'latest-roll');
-    clone.style.cssText = 'margin-bottom: 0;';
-    item.appendChild(clone);
+    entries.forEach(entry => {
+        const clone = entry.cloneNode(true);
+        clone.classList.remove('new-entry', 'latest-roll');
+        clone.style.cssText = 'margin-bottom: 0;';
+        item.appendChild(clone);
+    });
     diceLatestRoll.appendChild(item);
 
     // Remove this item when its fade animation completes
@@ -447,10 +455,10 @@ if (diceHistoryButton && diceHistoryPanel) {
 }
 
 // Show latest roll result when any dice are rolled
-document.addEventListener("diceRolled", () => {
+document.addEventListener("diceRolled", (e) => {
     // If the combined panel is open, the result is already visible there
     if (dicePanel?.classList.contains("open")) return;
-    showLatestRoll();
+    showLatestRoll(e.detail?.count || 1);
 });
 
 // Click outside to close dice popovers
@@ -878,7 +886,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const activeTab = appManager.getActiveTab();
             const tabSuffix = activeTab.replace('tab', '');
             filterManager.applyFilters(tabSuffix);
-            applyHighlights(tabSuffix, uchSearch.value.trim());
+            applyHighlights(tabSuffix, getSearchQuery());
             uchSearch.classList.toggle('has-value', uchSearch.value.trim().length > 0);
         });
         uchSearch.addEventListener('keydown', (e) => {
@@ -1362,6 +1370,8 @@ window.onload = async () => {
 
             activeEl.style.opacity = '1';
             triggerStatRecalculation(activeKey);
+            // Lets exhaustion re-apply its reduced speed after a breakdown edit
+            document.dispatchEvent(new CustomEvent('statDisplayUpdated', { detail: { key: activeKey } }));
         }
 
         function applyRowColor(valInput) {

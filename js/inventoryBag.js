@@ -3,6 +3,7 @@
 /* ==================================================================*/
 
 import { applySketchSetup, updateSketchScale, updateDrawCursor, eraseFromPaths, wireSketchKeyboard, wireAltClone } from './fabricSketch.js';
+import { buildRechargeFieldHTML, wireRechargeField, readRechargeField, rechargeFieldIsValid } from './restRecharge.js';
 
 export const inventoryBag = (() => {
 
@@ -315,6 +316,7 @@ export const inventoryBag = (() => {
         equipable: b.equipable === true,
         attuned: b.attuned === true,
         equipped: b.equipped === true,
+        ...(b.recharge ? { recharge: { ...b.recharge } } : {}),
         ...(b.bagGW ? { bagGW: b.bagGW, bagGH: b.bagGH, bagCells: b.bagCells, bagCellImgs: b.bagCellImgs } : {})
       };
       const newId = appManager.saveBlock('tab6', b.title, b.text, [...(b.tags||[])], [...(b.uses||[])], [], b.blockType, null, null, extras);
@@ -1330,6 +1332,7 @@ export const inventoryBag = (() => {
           <div><div class="bag-overview-label text-label">Type</div><div class="bag-overview-categories" id="bag-overview-cats">${catBtns}</div></div>
           ${bagTogglesHTML('bag-overview', false, false, false, false)}
           <div><div class="bag-overview-label text-label">Uses</div><div class="uses-field" id="bag-overview-uses"></div></div>
+          <div id="bag-overview-recharge">${buildRechargeFieldHTML(null)}</div>
           <div>
             <div class="bag-overview-label-row">
               <div class="bag-overview-label text-label">Description (optional)</div>
@@ -1371,6 +1374,7 @@ export const inventoryBag = (() => {
     import('./appManager.js').then(({ initUsesField }) => {
         initUsesField(document.getElementById('bag-overview-uses'), bovUsesKey);
     });
+    wireRechargeField(document.getElementById('bag-overview-recharge'), document.getElementById('bag-overview-uses'));
 
     loadFabric().then(() => {
       const cc = CAT[ovCat]?.c || DEF.c;
@@ -1415,6 +1419,7 @@ export const inventoryBag = (() => {
       document.getElementById('bag-overview-save').onclick = async () => {
         const name = document.getElementById('bag-overview-name').value.trim();
         if (!name) { document.getElementById('bag-overview-name').style.borderColor = 'rgba(255,107,107,.5)'; return; }
+        if (!rechargeFieldIsValid(document.getElementById('bag-overview-recharge'))) return;
         const oc = detectFabricCells(fc, 'bag-overview-go', CAT[ovCat]?.c || DEF.c);
         if (!oc.length) { document.getElementById('bag-overview-det').textContent = 'Please draw something'; document.getElementById('bag-overview-det').style.color = '#ff6b6b'; return; }
         if (!oc._connected) { return; }
@@ -1440,6 +1445,7 @@ export const inventoryBag = (() => {
           const newId = appManager.saveBlock('tab6', name, desc, [], uses, [], ovCat, null, null, {
             requiresAttunement: reqAttune, equipable, attuned, equipped,
             bagGW: gw, bagGH: gh, bagCells: cells, bagCellImgs: cellImgs, bagFabricData: fabricData,
+            recharge: readRechargeField(document.getElementById('bag-overview-recharge')),
           });
 
           ov._linkCleanup?.(); destroyFabricCanvas(fc); ov.remove();
@@ -1499,6 +1505,7 @@ export const inventoryBag = (() => {
           <div><div class="bag-overview-label text-label">Type</div><div class="bag-overview-categories" id="bag-edit-cats">${catBtns}</div></div>
           ${bagTogglesHTML('bag-edit', b.requiresAttunement, b.equipable, b.attuned, b.equipped)}
           <div><div class="bag-overview-label text-label">Uses</div><div class="uses-field" id="bag-edit-uses"></div></div>
+          <div id="bag-edit-recharge">${buildRechargeFieldHTML(b.recharge)}</div>
           <div>
             <div class="bag-overview-label-row">
               <div class="bag-overview-label text-label">Description</div>
@@ -1543,6 +1550,7 @@ export const inventoryBag = (() => {
     import('./appManager.js').then(({ initUsesField }) => {
         initUsesField(document.getElementById('bag-edit-uses'), bevUsesKey);
     });
+    wireRechargeField(document.getElementById('bag-edit-recharge'), document.getElementById('bag-edit-uses'));
 
     loadFabric().then(() => {
       const cc = CAT[ovCat]?.c || DEF.c;
@@ -1611,6 +1619,7 @@ export const inventoryBag = (() => {
       document.getElementById('bag-edit-save').onclick = async () => {
         const name = document.getElementById('bag-edit-name').value.trim();
         if (!name) { document.getElementById('bag-edit-name').style.borderColor = 'rgba(255,107,107,.5)'; return; }
+        if (!rechargeFieldIsValid(document.getElementById('bag-edit-recharge'))) return;
         const descEl = document.getElementById('bag-edit-desc');
         const desc = serializeDescHTML(descEl);
         const reqAttune = document.getElementById('bag-edit-attune').checked;
@@ -1620,7 +1629,10 @@ export const inventoryBag = (() => {
 
         const oc = detectFabricCells(fc, 'bag-edit-go', CAT[ovCat]?.c || DEF.c);
         if (oc.length > 0 && !oc._connected) { return; }
-        let extras = { requiresAttunement: reqAttune, equipable, attuned, equipped };
+        let extras = {
+          requiresAttunement: reqAttune, equipable, attuned, equipped,
+          recharge: readRechargeField(document.getElementById('bag-edit-recharge')),
+        };
 
         if (oc.length > 0) {
           let r1 = GRID, r2 = -1, c1 = GRID, c2 = -1;
@@ -1676,5 +1688,32 @@ export const inventoryBag = (() => {
     showEditOverlay({ block });
   }
 
-  return { render, isEnabled, showAddOverlay, editItemById };
+  // Refresh use circles from storage without re-rendering the bag
+  // (so items don't drop back in after a rest recharges them).
+  const syncUses = () => {
+    let stored = [];
+    try { stored = JSON.parse(localStorage.getItem('userBlocks_tab6') || '[]'); } catch { return; }
+    const byId = new Map(stored.map(b => [b.id, b]));
+    currentItems.forEach(item => {
+      const fresh = byId.get(item.block.id);
+      if (fresh) item.block.uses = Array.isArray(fresh.uses) ? [...fresh.uses] : [];
+    });
+    // Update the open preview card, if any
+    if (popOpenId) {
+      const uses = byId.get(popOpenId)?.uses || [];
+      document.querySelectorAll('#bag-pl .block-uses .circle').forEach((c, i) => {
+        c.classList.toggle('unfilled', uses[i] === true);
+      });
+    }
+  };
+
+  // Clicking a use circle saves to storage — mirror it into the bag's in-memory
+  // copy so the popup shows the right state when reopened
+  document.addEventListener('blockUsesChanged', e => {
+    if (e.detail?.tab !== 'tab6') return;
+    const item = currentItems.find(ci => ci.block.id === e.detail.blockId);
+    if (item) item.block.uses = [...e.detail.uses];
+  });
+
+  return { render, isEnabled, showAddOverlay, editItemById, syncUses };
 })();

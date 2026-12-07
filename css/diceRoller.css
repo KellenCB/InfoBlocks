@@ -483,3 +483,21 @@ svg.roll-die-chip .die-number {
 .roll-chip.modifier {
   --chip-color: #888;
 }
+
+/* Several results from one throw (e.g. Dawn recharges) — shown together */
+.latest-roll-item.latest-roll-multi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  animation-duration: 5s, 5s;
+}
+
+.latest-roll-item.latest-roll-multi .roll-history-entry + .roll-history-entry {
+  padding-top: var(--space-3);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Exhaustion penalty — its own red chip next to the normal modifier */
+.roll-chip.modifier.penalty {
+  --chip-color: var(--color-red);
+}

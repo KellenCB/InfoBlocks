@@ -1,4 +1,5 @@
 // detectiveBoard.js — Detective cork board for tab3
+import { getSearchQuery, buildSearchRegex, createSearchMatcher } from './searchQuery.js';
 import { applySketchSetup, updateSketchScale, updateDrawCursor, eraseFromPaths, wireSketchKeyboard, wireAltClone } from './fabricSketch.js';
 
 /* ==================================================================*/
@@ -32,24 +33,20 @@ function stripHTMLBoard(html) {
     return tmp.textContent || '';
 }
 
-function escapeRegexBoard(s) {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// Returns true if any searchable text in this block contains `query` (lowercase).
+// Returns true if any searchable text in this block matches the raw search `query`
+// (see searchQuery.js for the leading/trailing-space word rules).
 function blockMatchesQuery(block, query) {
     if (!query) return true;
-    const q = query.toLowerCase();
-    if ((block.title || '').toLowerCase().includes(q)) return true;
+    const m = createSearchMatcher(query);
+    if (m(block.title)) return true;
     for (const section of (block.sections || [])) {
         if ((section.type === 'notes' || section.type === 'subheader') &&
-            stripHTMLBoard(section.content || '').toLowerCase().includes(q)) return true;
-        if (section.type === 'objective' &&
-            (section.text || '').toLowerCase().includes(q)) return true;
+            m(stripHTMLBoard(section.content || ''))) return true;
+        if (section.type === 'objective' && m(section.text)) return true;
     }
     // Legacy pre-sections fields
-    if (block.text        && stripHTMLBoard(block.text).toLowerCase().includes(q))        return true;
-    if (block.description && stripHTMLBoard(block.description).toLowerCase().includes(q)) return true;
+    if (block.text        && m(stripHTMLBoard(block.text)))        return true;
+    if (block.description && m(stripHTMLBoard(block.description))) return true;
     return false;
 }
 
@@ -61,11 +58,10 @@ function sectionMatchesQuery(block, sectionId, query) {
     if (sectionId) {
         const section = (block.sections || []).find(s => s.id === sectionId);
         if (section) {
-            const q = query.toLowerCase();
+            const m = createSearchMatcher(query);
             if ((section.type === 'notes' || section.type === 'subheader') &&
-                stripHTMLBoard(section.content || '').toLowerCase().includes(q)) return true;
-            if (section.type === 'objective' &&
-                (section.text || '').toLowerCase().includes(q)) return true;
+                m(stripHTMLBoard(section.content || ''))) return true;
+            if (section.type === 'objective' && m(section.text)) return true;
             return false; // section found but doesn't contain the query
         }
         // sectionId not found (section deleted) — fall back to block-level check
@@ -672,7 +668,7 @@ export const detectiveBoard = (() => {
     const _applyBoardSearch = (query) => {
         const allBlocks = getAllBlocks();
         const blockMap  = new Map(allBlocks.map(b => [b.id, b]));
-        const re        = query ? new RegExp(`(${escapeRegexBoard(query)})`, 'gi') : null;
+        const re        = buildSearchRegex(query, true);
 
         boardCanvasEl.querySelectorAll('.board-card').forEach(card => {
             const block = blockMap.get(card.dataset.id);
@@ -916,7 +912,7 @@ export const detectiveBoard = (() => {
 
         cleanOrphanConnections(state, blocks);
         // Apply search highlighting / dim (board-specific — other tabs use filterManager filtering)
-        const _boardQuery = document.getElementById('uch-search')?.value.trim().toLowerCase() || '';
+        const _boardQuery = getSearchQuery();
         _applyBoardSearch(_boardQuery);
         updateStrings();
     };
@@ -2398,7 +2394,7 @@ export const detectiveBoard = (() => {
         svgDotsEl.querySelectorAll('.board-string, .board-string-hit, .board-string-dot').forEach(el => el.remove());
 
         // ── Search dim / gradient state ──────────────────────────────────────
-        const _srchQ = document.getElementById('uch-search')?.value.trim().toLowerCase() || '';
+        const _srchQ = getSearchQuery();
         // Build a block map so sectionMatchesQuery can look up section content per connection.
         const _blockMap = _srchQ
             ? new Map(getAllBlocks().map(b => [b.id, b]))

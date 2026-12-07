@@ -115,8 +115,14 @@
 
 .cs-hp-condensed .hp-input-row,
 .cs-hp-condensed .hp-section-sep,
-.cs-hp-condensed .hd-section {
+.cs-hp-condensed .hd-section,
+.cs-hp-condensed .ex-section:not(.ex-active) {
     display: none;
+}
+
+/* Active exhaustion stays visible (with its separator) when collapsed */
+.cs-hp-condensed .hp-section:has(.ex-section.ex-active) .ex-sep {
+    display: block;
 }
 
 .character-sheet-stats {
@@ -902,6 +908,7 @@
 .cs-ref-row {
     display: flex;
     justify-content: space-between;
+    gap: var(--space-4);
 }
 
 .cs-ref-item {
@@ -1397,3 +1404,127 @@
 .stat-breakdown-popover .sb-add:hover {
     opacity: 1;
 }
+
+
+/* ====================================================================== */
+/* ============================ EXHAUSTION ============================== */
+/* ====================================================================== */
+
+.ex-section {
+    --ex-color: var(--color-orange);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.ex-section[data-level="3"],
+.ex-section[data-level="4"] { --ex-color: #ff8a4c; }
+.ex-section[data-level="5"],
+.ex-section[data-level="6"] { --ex-color: var(--color-red); }
+
+.ex-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.ex-label {
+    font-size: var(--font-10);
+    color: var(--gray-700);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.ex-section.ex-active .ex-label {
+    color: var(--ex-color);
+}
+
+.ex-effect {
+    color: var(--gray-600);
+    text-align: right;
+}
+
+.ex-section.ex-active .ex-effect {
+    color: var(--ex-color);
+    font-weight: 500;
+}
+
+.ex-section[data-level="6"] .ex-effect {
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+.ex-circles {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.ex-circle {
+    width: var(--circle-size);
+    height: var(--circle-size);
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--ex-color);
+    background-color: transparent;
+    opacity: 0.6;
+    cursor: pointer;
+    transition: background-color var(--transition-medium), transform var(--transition-fast), opacity var(--transition-medium);
+}
+
+.ex-circle:hover {
+    transform: scale(1.15);
+    opacity: 1;
+}
+
+.ex-circle.filled {
+    background-color: var(--ex-color);
+    opacity: 1;
+}
+
+/* Speed reduced by exhaustion */
+.cs-ref-val.ex-penalized,
+.ex-penalized {
+    color: var(--color-red) !important;
+}
+
+/* Exhaustion badge on the other character's faded HP bar */
+.ex-badge {
+    margin-left: var(--space-3);
+    margin-right: auto;             /* sit next to the label, max stays right */
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-pill);
+    color: var(--color-orange);
+    background-color: color-mix(in srgb, var(--color-orange) 18%, transparent);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.ex-badge[data-level="5"],
+.ex-badge[data-level="6"] {
+    color: var(--color-red);
+    background-color: color-mix(in srgb, var(--color-red) 18%, transparent);
+}
+
+.ex-badge.hidden {
+    display: none;
+}
+
+/* Click-to-roll labels (Initiative) */
+.cs-roll-label {
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background-color var(--transition-medium), box-shadow var(--transition-medium), color var(--transition-medium);
+}
+
+/* Highlight drawn with a box-shadow so it doesn't change the row's spacing */
+.cs-roll-label:hover,
+.cs-roll-label:focus-visible {
+    --roll-hl: color-mix(in srgb, var(--gray-900) 7%, transparent);
+    background-color: var(--roll-hl);
+    box-shadow: 0 0 0 var(--space-1) var(--roll-hl);
+    color: var(--gray-800);
+    outline: none;
+}
+

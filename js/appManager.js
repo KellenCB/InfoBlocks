@@ -1,6 +1,8 @@
 // appManager.js
 import { categoryTags, blockTypeConfig, BOOK_ACCENT_COLORS, DEFAULT_BOOK_ACCENT } from './tagConfig.js';
 import { blockTemplate, sanitizeBlockHTML, buildRollSummaryHTML, escapeHtml } from './blockTemplate.js';
+import { handlePaste } from './pasteCleaner.js';
+import { buildRechargeFieldHTML, wireRechargeField, readRechargeField, rechargeFieldIsValid } from './restRecharge.js';
 import { applyInlineDiceRolls } from './diceRoller.js';
 import { filterManager } from './filterManager.js';
 import { blockActionsHandler } from './blockActionsHandler.js';
@@ -435,36 +437,9 @@ export function initToolbarForEditor(editor) {
         }
       });
 
+      // Shared paste cleaner (pasteCleaner.js) — keeps toolbar formatting + links only
       editor.addEventListener('paste', e => {
-        e.preventDefault();
-        const html = e.clipboardData.getData('text/html');
-        const text = e.clipboardData.getData('text/plain');
-        let cleaned = '';
-        if (html) {
-          const tempDiv = document.createElement('div');
-          tempDiv.innerHTML = html;
-          tempDiv.querySelectorAll('*').forEach(el => {
-            el.removeAttribute('style');
-            el.removeAttribute('color');
-            el.removeAttribute('face');
-            el.removeAttribute('size');
-            el.removeAttribute('bgcolor');
-            el.removeAttribute('background');
-            el.removeAttribute('class');
-          });
-          tempDiv.querySelectorAll('span').forEach(span => span.replaceWith(...span.childNodes));
-          tempDiv.querySelectorAll('font').forEach(font => font.replaceWith(...font.childNodes));
-          tempDiv.querySelectorAll('a').forEach(a => a.replaceWith(...a.childNodes));
-          cleaned = tempDiv.innerHTML;
-        } else {
-          cleaned = text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/\n/g, '<br>');
-        }
-        document.execCommand('insertHTML', false, cleaned);
-        updateToolbarState();
+        if (handlePaste(e)) updateToolbarState();
       });
 
     return function teardown() {
@@ -946,6 +921,8 @@ const applyPendingBlockAnim = () => {
       // Uses field
       const usesContainer = blockEl.querySelector('.inline-edit-uses');
       if (usesContainer) initUsesField(usesContainer, usesKey);
+      // "Recharges on" field — only shown while the block has uses
+      wireRechargeField(blockEl, usesContainer);
 
       // "Show rolls when condensed" dice toggle
       const rollToggle = blockEl.querySelector('.roll-summary-toggle');
@@ -1123,7 +1100,10 @@ const applyPendingBlockAnim = () => {
       // Defaults to on if the toggle is missing for any reason
       const showRollSummary = blockEl.querySelector('.roll-summary-toggle')?.getAttribute('aria-pressed') !== 'false';
 
-      return { title, text, blockType: selectedTypes, tags: allTags, uses: usesState, properties, showRollSummary };
+      if (!rechargeFieldIsValid(blockEl)) { alert('Please choose a die type for the Dawn recharge roll.'); return null; }
+      const recharge = readRechargeField(blockEl);
+
+      return { title, text, blockType: selectedTypes, tags: allTags, uses: usesState, properties, showRollSummary, recharge };
   };
 
   // "Show rolls when condensed" — dice icon button in the tab9 edit/add form
@@ -3646,6 +3626,7 @@ const saveBlock = (tab, blockTitle, text, tags, uses, properties = [], blockType
               </div>
               <div class="inline-edit-block-types">${blockTypeHTML}</div>
               <div class="uses-field inline-edit-uses"></div>
+              ${buildRechargeFieldHTML(block.recharge)}
               <div class="inline-edit-tags">${tagsHTML}</div>
               <div class="block-properties inline-edit-properties">${(block.properties || []).map(p =>
                   `<span class="block-property-wrap"><span class="block-property text-body" contenteditable="true">${escapeHtml(p)}</span><span class="property-remove-btn text-body">×</span></span>`
@@ -3661,7 +3642,7 @@ const saveBlock = (tab, blockTitle, text, tags, uses, properties = [], blockType
           if (!data) return;
           inlineEditState = null;
           blockEl.classList.remove('inline-editing', 'expanded');
-          saveBlock(tab, data.title, data.text, data.tags, data.uses, data.properties, data.blockType, blockId, block.timestamp, { showRollSummary: data.showRollSummary });
+          saveBlock(tab, data.title, data.text, data.tags, data.uses, data.properties, data.blockType, blockId, block.timestamp, { showRollSummary: data.showRollSummary, recharge: data.recharge });
           setPendingBlockAnim(blockId, blockEl.offsetHeight);
           filterManager.applyFilters('9');
       };
@@ -3718,6 +3699,7 @@ const saveBlock = (tab, blockTitle, text, tags, uses, properties = [], blockType
               </div>
               <div class="inline-edit-block-types">${blockTypeHTML}</div>
               <div class="uses-field inline-edit-uses"></div>
+              ${buildRechargeFieldHTML(null)}
               <div class="inline-edit-tags">${tagsHTML}</div>
               <div class="block-properties inline-edit-properties"><span class="block-property inline-edit-new-prop text-body"></span></div>
               <div class="block-body text-body"><span contenteditable="true" class="inline-edit-body"></span></div>
@@ -3735,7 +3717,7 @@ const saveBlock = (tab, blockTitle, text, tags, uses, properties = [], blockType
           const data = collectTab9FormData(blockEl, usesKey);
           if (!data) return;
           blockEl.remove();
-          saveBlock(tab, data.title, data.text, data.tags, data.uses, data.properties, data.blockType, null, null, { showRollSummary: data.showRollSummary });
+          saveBlock(tab, data.title, data.text, data.tags, data.uses, data.properties, data.blockType, null, null, { showRollSummary: data.showRollSummary, recharge: data.recharge });
           import('./filterManager.js').then(({ filterManager }) => filterManager.applyFilters(tabSuffix));
       };
 

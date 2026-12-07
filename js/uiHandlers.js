@@ -1,3 +1,5 @@
+import { performRest, REST_LABELS, formatDice } from './restRecharge.js';
+import { initExhaustion, getExhaustion, MAX_EXHAUSTION, withExhaustion } from './exhaustion.js';
 // uiHandlers.js
 // Combines: CharacterSheetCalulations.js, circleToggle.js, editButtonHandler.js, pageUtils.js
 
@@ -202,7 +204,36 @@ function initSaveSkillRollHandlers() {
             const rollLabel = `${label} ${isSave ? 'Saving Throw' : 'Skill Check'}`;
 
             const { rollDice } = await import('./diceRoller.js');
-            rollDice([{ qty: 1, sides: 20 }], modifier, rollLabel);
+            const charTab = row.closest('#tab8') ? 'tab8' : 'tab4';
+            const ex = withExhaustion(charTab, modifier, rollLabel);
+            rollDice([{ qty: 1, sides: 20 }], ex.modifier, ex.label, { penalty: ex.penalty });
+        });
+    });
+}
+
+// Click the "Initiative" label to roll initiative (the number itself still
+// opens the stat breakdown editor). Initiative is a DEX check, so exhaustion applies.
+function initInitiativeRollHandlers() {
+    ['tab4', 'tab8'].forEach(tab => {
+        const valEl   = document.querySelector(`#${tab} [data-storage-key="${tab}_initiative"]`);
+        const labelEl = valEl?.closest('.cs-ref-item')?.querySelector('.cs-ref-label');
+        if (!labelEl || labelEl.classList.contains('cs-roll-label')) return;
+
+        labelEl.classList.add('cs-roll-label');
+        labelEl.setAttribute('role', 'button');
+        labelEl.setAttribute('tabindex', '0');
+        labelEl.dataset.tooltip = 'Roll initiative';
+
+        const roll = async (e) => {
+            e.stopPropagation();
+            const modifier = parseInt(valEl.textContent.trim(), 10) || 0;
+            const { rollDice } = await import('./diceRoller.js');
+            const ex = withExhaustion(tab, modifier, 'Initiative');
+            rollDice([{ qty: 1, sides: 20 }], ex.modifier, ex.label, { penalty: ex.penalty });
+        };
+        labelEl.addEventListener('click', roll);
+        labelEl.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); roll(e); }
         });
     });
 }
@@ -219,6 +250,7 @@ window.addEventListener("load", () => {
         updateTab4Skills();
         updateTab8Skills();
         initSaveSkillRollHandlers();
+        initInitiativeRollHandlers();
         updatePreparedCounter();
     }, 0);
 });
@@ -373,7 +405,14 @@ const getBarColors = (pct) => {
     };
 
     // ── Bar rendering ────────────────────────────────────────────────
-const renderBar = () => {
+const currentHpState = () => currentHp;
+    const tempHpState    = () => tempHp;
+    const renderBar = () => {
+        // Exhaustion 6: draw the bar empty, but keep the real HP saved so
+        // lowering back to level 5 restores it
+        const exDead = getExhaustion(tabPrefix) >= MAX_EXHAUSTION;
+        const currentHp = exDead ? 0 : currentHpState();
+        const tempHp    = exDead ? 0 : tempHpState();
         const pct    = maxHp > 0 ? Math.round((currentHp / maxHp) * 100) : 0;
         const c      = getBarColors(pct);
         const pool   = Math.max(maxHp, currentHp + tempHp);
@@ -429,6 +468,11 @@ const renderBar = () => {
             b.text.textContent = `${currentHp}`;
         }
         });
+
+        // Exhaustion level 6 — the character is dead
+        if (getExhaustion(tabPrefix) >= MAX_EXHAUSTION) {
+            setBarHtml('<span class="hp-bar-dead">Dead</span>');
+        }
     };
     
     
@@ -539,10 +583,13 @@ const renderBar = () => {
 
         try {
             const { rollDice } = await import('./diceRoller.js');
-            const result = await rollDice([{ qty: 1, sides: 20 }], 0, 'Death Save');
+            // A death save is a saving throw, so exhaustion applies (nat 1 / 20 use the die)
+            const ex = withExhaustion(tabPrefix, 0, 'Death Save');
+            const result = await rollDice([{ qty: 1, sides: 20 }], ex.modifier, ex.label, { penalty: ex.penalty });
             if (!result) return;
 
             const roll = result.rolls[0];
+            const saveTotal = roll + ex.modifier + ex.penalty;
 
             if (roll === 20) {
                 // Nat 20: regain 1 HP and exit death saves
@@ -555,7 +602,7 @@ const renderBar = () => {
             } else if (roll === 1) {
                 // Nat 1: two failures
                 addDsFailure(2);
-            } else if (roll >= 10) {
+            } else if (saveTotal >= 10) {
                 addDsSuccess();
             } else {
                 addDsFailure();
@@ -859,11 +906,9 @@ const renderBar = () => {
         // Remove temp HP
         tempHp = 0;
 
-        // Recover half total hit dice (minimum 1) — 5e rules
+        // Recover all spent hit dice — 2024 rules
         const hdMax     = parseInt(hdMaxEl?.textContent) || 0;
-        const hdCur     = getHdCurrent();
-        const recovered = Math.max(1, Math.floor(hdMax / 2));
-        const newHdCur  = Math.min(hdMax, hdCur + recovered);
+        const newHdCur  = Math.max(hdMax, 0);
         if (hdCurrentEl) {
             hdCurrentEl.textContent = newHdCur;
             localStorage.setItem(`${tabPrefix}_hit_die_current`, String(newHdCur));
@@ -872,11 +917,27 @@ const renderBar = () => {
         // Reset death saves
         resetDs();
 
+        // Remove one level of exhaustion (2024 rules). Stored for the
+        // upcoming exhaustion tracker; 'exhaustionChanged' lets it update.
+        const exKey = `${tabPrefix}_exhaustion`;
+        const exhaustion = parseInt(localStorage.getItem(exKey), 10) || 0;
+        if (exhaustion > 0) {
+            localStorage.setItem(exKey, String(exhaustion - 1));
+            document.dispatchEvent(new CustomEvent('exhaustionChanged', { detail: { tab: tabPrefix, level: exhaustion - 1 } }));
+        }
+
         saveHp();
         renderBar();
         renderHd();
         renderDs();
         flashBar();
+    });
+
+    // Exhaustion changes can make the bar show / stop showing "Dead"
+    document.addEventListener('exhaustionChanged', (e) => {
+        if (e.detail?.tab !== tabPrefix) return;
+        renderBar();
+        renderDs();
     });
 
     // ── Initial render ───────────────────────────────────────────────
@@ -892,6 +953,8 @@ window.addEventListener("load", () => {
     setTimeout(() => {
         initHpSection('tab4');
         initHpSection('tab8');
+        initExhaustion('tab4');
+        initExhaustion('tab8');
         console.log('✅ HP bar sections initialised.');
     }, 0);
 });
@@ -915,6 +978,10 @@ export function toggleBlockUse(blockId, idx, event, element) {
   if (!Array.isArray(block.uses)) block.uses = [];
   block.uses[idx] = newState;
   localStorage.setItem(`userBlocks_${activeTab}`, JSON.stringify(blocks));
+  // Let views that keep their own copy of blocks (inventory bag) stay in sync
+  document.dispatchEvent(new CustomEvent('blockUsesChanged', {
+    detail: { tab: activeTab, blockId, uses: [...block.uses] }
+  }));
 }
 window.toggleBlockUse = toggleBlockUse;
 
@@ -1184,26 +1251,21 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Wire buttons + Escape ──────────────────────────────────────────
     editSpellBtn?.addEventListener('click', toggleEditMode);
 
-    // ── Long rest: inline arming ────────────────────────────────────────
+    // ── Rest fan: End of combat / Short rest / Long rest / Dawn ─────────
+    // Clicking the moon fans out the rest options. Picking an option arms it
+    // (fill animation); clicking it again once filled confirms.
     const longRestBtn = document.getElementById('long_rest_button');
 
-    const MOON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
-    const SUN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/></svg>`;
-
-    let iconSwapTimer = null;
-    const swapIcon = (newSvgHTML) => {
-        clearTimeout(iconSwapTimer);
-        longRestBtn.classList.add('swapping');
-        iconSwapTimer = setTimeout(() => {
-            const wrap = longRestBtn.querySelector('.lr-icon-wrap');
-            if (wrap) wrap.innerHTML = newSvgHTML;
-            longRestBtn.classList.remove('swapping');
-        }, 250);
+    const REST_ICONS = {
+        combat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="m19 21 2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="m5 14 4 4"/><path d="m7 17-3 3"/><path d="m3 19 2 2"/></svg>`,
+        short:  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22"/><path d="M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/></svg>`,
+        long:   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+        dawn:   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="2" x2="12" y2="9"/><line x1="4.22" y1="10.22" x2="5.64" y2="11.64"/><line x1="1" y1="18" x2="3" y2="18"/><line x1="21" y1="18" x2="23" y2="18"/><line x1="18.36" y1="11.64" x2="19.78" y2="10.22"/><line x1="23" y1="22" x2="1" y2="22"/><polyline points="8 6 12 2 16 6"/></svg>`,
     };
+    const REST_ORDER = ['combat', 'short', 'long', 'dawn'];
+    const ARM_MS = 750;
 
-    let armTimer = null;
-    let dismissTimer = null;
-
+    // Long rest also refills suit uses + spell slots and fires 'longRest' (HP, hit dice…)
     const doRefill = () => {
         const suitTotal = getSuitTotal();
         const suitStates = {};
@@ -1223,102 +1285,127 @@ document.addEventListener('DOMContentLoaded', () => {
         if (inEdit) renderGhostChips();
 
         document.dispatchEvent(new CustomEvent('longRest'));
-
-        console.log('✅ Long rest — all slots refilled.');
     };
 
-    const startArmTimer = () => {
+    let restFan = null;
+    let armTimer = null;
+
+    const positionFan = () => {
+        if (!restFan || !longRestBtn) return;
+        const r = longRestBtn.getBoundingClientRect();
+        restFan.style.top  = `${r.bottom + 8}px`;
+        restFan.style.left = `${Math.max(8, r.left + r.width / 2 - 25)}px`;
+    };
+
+    const disarmAll = () => {
         clearTimeout(armTimer);
-        longRestBtn.classList.remove('armed', 'filling');
-        void longRestBtn.offsetWidth;
-        longRestBtn.classList.add('filling');
-        armTimer = setTimeout(() => {
-            longRestBtn.classList.add('armed');
-        }, 750);
+        restFan?.querySelectorAll('.rest-fan-option').forEach(o => {
+            o.classList.remove('arming', 'armed');
+            o.querySelector('.rest-fan-label').textContent = REST_LABELS[o.dataset.rest];
+        });
     };
 
-    const cancelArmTimer = () => {
-        clearTimeout(armTimer);
-        longRestBtn.classList.remove('armed', 'filling');
+    const onFanOutside = (e) => {
+        if (restFan?.contains(e.target) || longRestBtn.contains(e.target)) return;
+        closeRestFan();
+    };
+    const onFanKey = (e) => { if (e.key === 'Escape') closeRestFan(); };
+
+    const closeRestFan = () => {
+        if (!restFan) return;
+        disarmAll();
+        const fan = restFan;
+        restFan = null;
+        fan.classList.remove('open');
+        longRestBtn.classList.remove('fan-open');
+        setTimeout(() => fan.remove(), 300);
+        document.removeEventListener('pointerdown', onFanOutside, true);
+        document.removeEventListener('keydown', onFanKey);
+        window.removeEventListener('resize', closeRestFan);
     };
 
-    const dismissLongRest = () => {
-        cancelArmTimer();
-        longRestBtn.classList.add('dismissing');
-        clearTimeout(iconSwapTimer);
-        swapIcon(MOON_SVG);
-
-        const popup = document.getElementById('long-rest-popup');
-        if (popup) popup.classList.remove('visible');
-
-        clearTimeout(dismissTimer);
-        dismissTimer = setTimeout(() => {
-            dismissTimer = null;
-            longRestBtn.classList.remove('arming', 'dismissing', 'filling');
-            const p = document.getElementById('long-rest-popup');
-            if (p) p.remove();
-        }, 400);
-
-        document.removeEventListener('mousedown', onLongRestOutside);
+    const runRest = async (kind) => {
+        if (kind === 'long') doRefill();
+        const summary = await performRest(kind);
+        showRestSummary(kind, summary);
+        console.log(`✅ ${REST_LABELS[kind]} — ${summary.length} block(s) recharged.`);
     };
 
-    longRestBtn?.addEventListener('mouseleave', () => {
-        if (!longRestBtn.classList.contains('arming')) return;
-        dismissLongRest();
-    });
+    const openRestFan = () => {
+        if (restFan) return;
+        restFan = document.createElement('div');
+        restFan.className = 'rest-fan';
+        restFan.innerHTML = REST_ORDER.map((kind, i) => `
+            <button type="button" class="rest-fan-option" data-rest="${kind}" style="--fan-i:${i}">
+                <span class="rest-fan-icon">${REST_ICONS[kind]}</span>
+                <span class="rest-fan-label text-body-sm">${REST_LABELS[kind]}</span>
+            </button>`).join('');
+        document.body.appendChild(restFan);
+        positionFan();
+        longRestBtn.classList.add('fan-open');
+        requestAnimationFrame(() => restFan?.classList.add('open'));
 
-    const onLongRestOutside = (e) => {
-        if (e.target === longRestBtn || longRestBtn.contains(e.target)) return;
-        dismissLongRest();
-    };
+        restFan.addEventListener('click', (e) => {
+            const opt = e.target.closest('.rest-fan-option');
+            if (!opt) return;
+            if (opt.classList.contains('armed')) {
+                const kind = opt.dataset.rest;
+                closeRestFan();
+                runRest(kind);
+                return;
+            }
+            if (opt.classList.contains('arming')) return;   // still filling
+            disarmAll();
+            opt.querySelector('.rest-fan-label').textContent = `${REST_LABELS[opt.dataset.rest]}?`;
+            void opt.offsetWidth;
+            opt.classList.add('arming');
+            armTimer = setTimeout(() => opt.classList.add('armed'), ARM_MS);
+        });
 
-    const enterLongRestArming = () => {
-        longRestBtn.classList.add('arming');
-        swapIcon(SUN_SVG);
-
-        const popup = document.createElement('div');
-        popup.id = 'long-rest-popup';
-        popup.className = 'long-rest-popup';
-        popup.innerHTML = `<span class="long-rest-popup-message text-body">Long rest — refill all<br>suit uses and spell slots?</span>`;
-        document.getElementById('header-row').appendChild(popup);
-
-        const moonRect = longRestBtn.getBoundingClientRect();
-        popup.style.top    = `${moonRect.top - 5}px`;
-        popup.style.height = `${moonRect.height + 10}px`;
-        popup.style.left  = `${moonRect.left - 6}px`;
-
-        requestAnimationFrame(() => popup.classList.add('visible'));
-        setTimeout(() => document.addEventListener('mousedown', onLongRestOutside), 0);
-        startArmTimer();
+        setTimeout(() => {
+            document.addEventListener('pointerdown', onFanOutside, true);
+            document.addEventListener('keydown', onFanKey);
+            window.addEventListener('resize', closeRestFan);
+        }, 0);
     };
 
     longRestBtn?.addEventListener('click', () => {
-        if (longRestBtn.classList.contains('armed')) {
-            doRefill();
-            dismissLongRest();
-        }
+        restFan ? closeRestFan() : openRestFan();
     });
 
-    longRestBtn?.addEventListener('mouseenter', () => {
-        if (dismissTimer) {
-            clearTimeout(dismissTimer);
-            dismissTimer = null;
-            longRestBtn.classList.remove('dismissing', 'filling');
-            const popup = document.getElementById('long-rest-popup');
-            if (popup) {
-                requestAnimationFrame(() => popup.classList.add('visible'));
-            }
-            swapIcon(SUN_SVG);
-            startArmTimer();
-            setTimeout(() => document.addEventListener('mousedown', onLongRestOutside), 0);
-            return;
+    // Short summary toast under the header after a rest
+    let summaryTimer = null;
+    const showRestSummary = (kind, summary) => {
+        document.getElementById('rest-summary')?.remove();
+        clearTimeout(summaryTimer);
+        const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const rows = summary.map(s => {
+            const detail = s.roll
+                ? `${formatDice(s.roll.dice)}: rolled ${s.roll.total}, regained ${s.regained}${s.full ? ' (full)' : ''}`
+                : `regained ${s.regained} (full)`;
+            return `<li><span class="rest-summary-name">${esc(s.title)}</span> <span class="rest-summary-detail">${detail}</span></li>`;
+        }).join('');
+        const toast = document.createElement('div');
+        toast.id = 'rest-summary';
+        toast.className = 'rest-summary frosted-glass';
+        toast.innerHTML = `
+            <div class="rest-summary-title text-body">${REST_LABELS[kind]}</div>
+            ${rows ? `<ul class="rest-summary-list text-body-sm">${rows}</ul>`
+                   : `<div class="rest-summary-empty text-body-sm">No abilities or items needed recharging.</div>`}`;
+        document.body.appendChild(toast);
+        if (longRestBtn) {
+            const r = longRestBtn.getBoundingClientRect();
+            toast.style.top  = `${r.bottom + 8}px`;
+            toast.style.left = `${Math.max(8, r.left)}px`;
         }
-        if (!longRestBtn.classList.contains('arming')) {
-            enterLongRestArming();
-        } else {
-            startArmTimer();
-        }
-    });
+        requestAnimationFrame(() => toast.classList.add('visible'));
+        const hide = () => {
+            toast.classList.remove('visible');
+            setTimeout(() => toast.remove(), 400);
+        };
+        toast.addEventListener('click', hide);
+        summaryTimer = setTimeout(hide, rows ? 6000 : 2500);
+    };
 
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && strip.classList.contains('edit-mode')) exitEditMode();
@@ -1733,15 +1820,33 @@ function initHpCardToggle(tabPrefix) {
             && !el.classList.contains('hp-bar-area')
             && !el.classList.contains('ds-panel')
             && !el.classList.contains('hp-mirror')
+            // Active exhaustion stays visible when collapsed
+            && !el.classList.contains('ex-active')
+            && !(el.classList.contains('ex-sep') && hpSection.querySelector('.ex-section.ex-active'))
         );
+
+        // Active exhaustion row stays visible in both states, but it moves
+        // (below hit dice ↔ under the bar). Slide it with the height animation.
+        const exEls = hpSection.querySelector('.ex-section.ex-active')
+            ? [...hpSection.querySelectorAll('.ex-sep, .ex-section')] : [];
+        const exTop = () => exEls[0]?.getBoundingClientRect().top ?? 0;
+        const slideEx = (from, to) => {
+            if (!exEls.length) return;
+            exEls.forEach(el => { el.style.transition = 'none'; el.style.transform = `translateY(${from}px)`; });
+            void card.offsetHeight;
+            exEls.forEach(el => { el.style.transition = 'transform 0.5s ease'; el.style.transform = `translateY(${to}px)`; });
+        };
+        const resetEx = () => exEls.forEach(el => { el.style.transform = ''; el.style.transition = ''; });
 
         if (!isCondensed) {
             // ── Collapsing ──────────────────────────────────────────
             if (dsPanel) dsPanel.style.transition = 'none';
 
             // Measure target height without actually hiding content
+            const exFrom = exTop();
             card.classList.add('cs-hp-condensed');
             const newHeight = card.offsetHeight;
+            const exShift = exTop() - exFrom;
             card.classList.remove('cs-hp-condensed');
 
             // Lock to old height
@@ -1759,6 +1864,7 @@ function initHpCardToggle(tabPrefix) {
             // Animate height down + fade out simultaneously
             card.style.transition = 'height 0.5s ease';
             card.style.height = newHeight + 'px';
+            slideEx(0, exShift);
 
             fadeEls.forEach(el => {
                 el.style.transition = 'opacity 0.4s ease';
@@ -1766,7 +1872,9 @@ function initHpCardToggle(tabPrefix) {
             });
 
             const cleanup = () => {
+                resetEx();
                 card.classList.add('cs-hp-condensed');
+                resetEx();
                 card.style.height = '';
                 card.style.overflow = '';
                 card.style.transition = '';
@@ -1788,6 +1896,7 @@ function initHpCardToggle(tabPrefix) {
             // ── Expanding ───────────────────────────────────────────
             if (dsPanel) dsPanel.style.transition = 'none';
 
+            const exFrom = exTop();
             card.classList.remove('cs-hp-condensed');
 
             fadeEls.forEach(el => {
@@ -1796,6 +1905,7 @@ function initHpCardToggle(tabPrefix) {
             });
 
             const newHeight = card.offsetHeight;
+            slideEx(exFrom - exTop(), 0);
 
             card.style.height = oldHeight + 'px';
             card.style.overflow = 'hidden';

@@ -211,6 +211,10 @@ export const blockActionsHandler = (() => {
             if (activeTab === 'tab9' && block.showRollSummary === false) {
                 inventoryExtras = { showRollSummary: false };
             }
+            // Carry through the "Recharges on" setting (tab6 + tab9)
+            if (block.recharge) {
+                inventoryExtras = { ...(inventoryExtras || {}), recharge: { ...block.recharge } };
+            }
             // For tab3, carry through all type-specific fields
             let tab3Extras = null;
             if (activeTab === 'tab3') {
